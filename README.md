@@ -79,13 +79,13 @@ Use `$VAR` expansion in `database_url` fields for credentials and inject the var
 
 ## How it works
 
-The chart runs the `live-sync` CLI of the image. For each connector in `config.connectors`:
+The chart runs the `live-sync` CLI of the image, and needs image `v0.36.0` or later. For each connector in `config.connectors`:
 
 - A Deployment with one pod runs `live-sync run`. Kubernetes expands a `$VAR` `database_url` from `env`. The chart stores a literal `database_url` and an SSH private key in its own Secret.
-- After each `helm install` and `helm upgrade`, a hook Job runs `live-sync refresh-publication` and applies `target.tables`. A table list change does not restart the pod. When the refresh fails, for example for a table that is not in the publication, the release fails, and the Job pod shows the error.
+- After each `helm install` and `helm upgrade`, a hook Job runs `live-sync refresh-publication` and applies `target.tables`. A change to `target.tables` does not restart the pod. When the refresh fails, for example for an entry that matches no table in the publication, the release fails, and the Job pod shows the error.
 - A change to any other connector field restarts the pod of that connector only.
 
-The connection strings are in the process arguments inside the connector containers.
+The containers get the connection strings in environment variables, not in the process arguments.
 
 ### Database credentials Secret
 
@@ -166,7 +166,13 @@ Top-level:
 | --- | --- | --- | --- |
 | `database_url` | string | yes | TimescaleDB/Postgres connection string for the target. Supports `$VAR` expansion. |
 | `skip_replica_identity_index` | bool | no | Global default for the per-table setting below. |
-| `tables` | list | no | Per-table source-to-target mapping and hypertable configuration. |
+| `tables` | list | no | Per-table source-to-target mapping and hypertable configuration. It is not a filter: every table of the publications syncs (see [Tables](#tables)). |
+
+### Tables
+
+Every table of the `publications` syncs. An entry of `target.tables` sets the target name and settings of a table. A table without an entry syncs to the same name.
+
+To stop the sync of a table, remove it from the publication on the source. Removal of its entry from `target.tables` does not stop its sync.
 
 ### `connectors[].target.tables[]`
 

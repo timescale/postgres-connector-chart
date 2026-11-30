@@ -4,7 +4,7 @@
 {{- $sel := dict "root" $ "c" $c "component" "run" }}
 {{- $args := list "/live-sync" }}
 {{- $args = concat $args (include "postgres-connector.globalArgs" $ | fromYamlArray) }}
-{{- $args = concat $args (list "run" "--source=$(LIVE_SYNC_SOURCE)" "--target=$(LIVE_SYNC_TARGET)" "--subscription=$(LIVE_SYNC_SUBSCRIPTION)") }}
+{{- $args = concat $args (list "run" "--subscription=$(LIVE_SYNC_SUBSCRIPTION)") }}
 {{- range $c.source.publications }}
 {{- $args = append $args (printf "--publication=%s" .) }}
 {{- end }}
@@ -19,8 +19,9 @@
 {{- with $cfg.process_new_chunks_interval }}
 {{- $args = append $args (printf "--table-sync.process-new-chunks-interval=%v" .) }}
 {{- end }}
-{{- if $cfg.skip_always_identity_check }}
-{{- $args = append $args "--skip-always-identity-check" }}
+{{- /* live-sync 0.36.0 renamed the key. The old name stays for existing values files. */}}
+{{- if or $cfg.skip_identity_check $cfg.skip_always_identity_check }}
+{{- $args = append $args "--skip-identity-check" }}
 {{- end }}
 ---
 apiVersion: apps/v1

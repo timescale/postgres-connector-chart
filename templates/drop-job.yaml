@@ -18,11 +18,11 @@ without a row. Call `drop` directly when live-sync drops by name.
 */}}
 {{- $fullname := include "postgres-connector.fullname" $ }}
 {{- $global := include "postgres-connector.globalArgs" $ | fromYamlArray | join " " }}
-{{- $script := printf `if /live-sync %[1]s status --json --target="$LIVE_SYNC_TARGET" --subscription="$LIVE_SYNC_SUBSCRIPTION" | grep -q '"state":"not_found"'; then
+{{- $script := printf `if /live-sync %[1]s status --json --subscription="$LIVE_SYNC_SUBSCRIPTION" | grep -q '"state":"not_found"'; then
   echo "connector $LIVE_SYNC_SUBSCRIPTION has no catalog row: nothing to drop"
   exit 0
 fi
-exec /live-sync %[1]s drop --source="$LIVE_SYNC_SOURCE" --target="$LIVE_SYNC_TARGET" --subscription="$LIVE_SYNC_SUBSCRIPTION"` $global }}
+exec /live-sync %[1]s drop --subscription="$LIVE_SYNC_SUBSCRIPTION"` $global }}
 {{- $connectors := fromJsonArray (include "postgres-connector.connectors" $) }}
 {{- $uninstall := list }}
 {{- range $c := $connectors }}

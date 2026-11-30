@@ -121,8 +121,10 @@ value stays as it is, because the pod env expands it.
 {{- end -}}
 
 {{/*
-The container env for one connector. LIVE_SYNC_SOURCE and LIVE_SYNC_TARGET
-come after .Values.env, so that Kubernetes expands a $VAR database_url from it.
+The container env for one connector. live-sync reads LIVE_SYNC_SOURCE and
+LIVE_SYNC_TARGET, so the connection strings stay out of the process
+arguments. They come after .Values.env, so that Kubernetes expands a $VAR
+database_url from it.
 */}}
 {{- define "postgres-connector.env" -}}
 {{- with .root.Values.env }}
