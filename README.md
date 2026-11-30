@@ -126,7 +126,7 @@ Top-level:
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `id` | string | yes | Unique connector identifier. Either a UUID or a string of alphanumerics, underscores, and hyphens. Must be unique across the file. |
-| `drop` | bool | no | When `true`, the next `helm upgrade` stops the connector and drops its replication slots, origins, and catalog rows. Keep the entry for that upgrade, then remove it. |
+| `drop` | bool | no | When `true`, the next `helm upgrade` stops the connector and drops its replication slots, origins, and catalog rows. You can also remove the entry (see [Removing a connector](#removing-a-connector)). |
 | `config` | object | no | Replication tuning (see below). Defaults applied when omitted. |
 | `source` | object | yes | Source Postgres configuration. |
 | `target` | object | yes | Target TimescaleDB configuration. |
@@ -197,6 +197,14 @@ Exactly one of `range` or `hash` must be set per dimension.
 ## Updating the config
 
 Edit `config:` in your values file and run `helm upgrade`. The upgrade waits for the table-list refresh of each running connector (see [How it works](#how-it-works)).
+
+## Removing a connector
+
+Remove the entry from `config.connectors` and run `helm upgrade`. After Helm deletes the connector pod, a hook Job drops the replication slots on the source, and the replication origins and catalog rows on the target. The synced tables and their data stay on the target. A connector with a new `id` is a new connector, so a change of `id` drops the old connector and copies the tables again.
+
+The chart finds a removed connector with `lookup`, so this works only when Helm can read the cluster. `helm template` and GitOps tools such as Argo CD do not drop a removed connector. With these tools, set `drop: true` on the entry, sync, and then remove the entry.
+
+When the drop Job fails, the upgrade fails, and the Job pod shows the error. To try again, add the entry back with `drop: true` and run `helm upgrade`.
 
 ## Uninstall
 

@@ -160,6 +160,24 @@ come after .Values.env, so that Kubernetes expands a $VAR database_url from it.
 {{- end }}
 {{- end -}}
 
+{{/*
+The run Deployments of the release whose connector is not in the config any
+more. lookup returns nothing in helm template and in a client dry run.
+*/}}
+{{- define "postgres-connector.removedDeployments" -}}
+{{- $ids := list -}}
+{{- range fromJsonArray (include "postgres-connector.connectors" .) }}{{ $ids = append $ids .id }}{{ end -}}
+{{- $removed := list -}}
+{{- range (lookup "apps/v1" "Deployment" .Release.Namespace "").items -}}
+{{- $labels := .metadata.labels | default dict -}}
+{{- $id := dig "postgres-connector.timescale.com/connector-id" "" (.metadata.annotations | default dict) -}}
+{{- if and $id (not (has $id $ids)) (eq (dig "app.kubernetes.io/instance" "" $labels) $.Release.Name) (eq (dig "app.kubernetes.io/name" "" $labels) (include "postgres-connector.name" $)) (eq (dig "app.kubernetes.io/component" "" $labels) "run") -}}
+{{- $removed = append $removed . -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $removed -}}
+{{- end -}}
+
 {{/* The pod spec checksum of one connector, without target.tables: a table change needs no restart. */}}
 {{- define "postgres-connector.checksum" -}}
 {{- $c := deepCopy .c -}}

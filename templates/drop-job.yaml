@@ -2,6 +2,9 @@
 Drops a connector: its replication slots, origins, and catalog rows.
 
 - A connector with `drop: true` is dropped after each install and upgrade.
+- A connector removed from the config is dropped after the upgrade that
+  removes it. Its values are gone, so its Job copies the pod spec of its old
+  run Deployment.
 - `helm uninstall` drops every other connector after Helm deletes the run
   pods, because a running pod holds the slot. Helm also deletes the chart
   Secret and ServiceAccount first, so the uninstall Jobs get a hook copy of
@@ -66,4 +69,35 @@ spec:
         {{- include "postgres-connector.connectorLabels" (dict "root" $ "c" $c "component" "drop") | nindent 8 }}
     spec:
       {{- include "postgres-connector.podSpec" (dict "root" $ "c" $c "secretName" $secret "command" (list "/bin/sh" "-c" $script) "restartPolicy" "Never" "run" false "chartServiceAccount" (eq (toString $c.drop) "true")) | trim | nindent 6 }}
+{{- end }}
+{{- range $d := fromJsonArray (include "postgres-connector.removedDeployments" $) }}
+{{- $c := dict "id" (index $d.metadata.annotations "postgres-connector.timescale.com/connector-id") }}
+{{- $spec := $d.spec.template.spec }}
+{{- $_ := set $spec "restartPolicy" "Never" }}
+{{- $ctr := index $spec.containers 0 }}
+{{- range list "ports" "startupProbe" "livenessProbe" "readinessProbe" }}
+{{- $_ := unset $ctr . }}
+{{- end }}
+{{- $_ := set $ctr "image" (printf "%s:%s" $.Values.image.repository $.Values.image.tag) }}
+{{- $_ := set $ctr "imagePullPolicy" $.Values.image.pullPolicy }}
+{{- $_ := set $ctr "command" (list "/bin/sh" "-c" $script) }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "postgres-connector.connectorName" (dict "root" $ "c" $c) }}-drop
+  labels:
+    {{- include "postgres-connector.connectorLabels" (dict "root" $ "c" $c "component" "drop") | nindent 4 }}
+  annotations:
+    postgres-connector.timescale.com/connector-id: {{ $c.id | quote }}
+    helm.sh/hook: post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        {{- include "postgres-connector.connectorLabels" (dict "root" $ "c" $c "component" "drop") | nindent 8 }}
+    spec:
+      {{- toYaml $spec | nindent 6 }}
 {{- end }}
