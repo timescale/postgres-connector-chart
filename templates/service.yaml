@@ -11,11 +11,6 @@ metadata:
 spec:
   type: {{ .Values.service.type }}
   ports:
-    - name: grpc
-      port: {{ .Values.service.grpcPort }}
-      targetPort: grpc
-      protocol: TCP
-      appProtocol: grpc
     - name: metrics
       port: {{ .Values.service.prometheusPort }}
       targetPort: metrics
@@ -23,3 +18,4 @@ spec:
       appProtocol: http
   selector:
     {{- include "postgres-connector.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: run

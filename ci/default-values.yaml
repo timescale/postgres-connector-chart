@@ -24,6 +24,40 @@ config:
                 column_name: time
                 range:
                   partition_interval: 1 day
+    # A literal URL with an SSH tunnel: the chart Secret holds the
+    # connection string and the private key.
+    - id: ci-literal-ssh
+      config:
+        table_sync_workers: 2
+        initial_data_copy: false
+        heartbeat_interval: 30s
+      source:
+        database_url: postgres://user:pass@source:5432/db?sslmode=require
+        publications:
+          - ci_pub
+        ssh_config:
+          host: bastion.example.com
+          user: ubuntu
+          private_key: LS0tLS1CRUdJTiBPUEVOU1NIIFBSSVZBVEUgS0VZLS0tLS0K
+      target:
+        database_url: host=target port=5432 dbname=db user=user password=pass
+    - id: ci-paused
+      config:
+        enabled: false
+      source:
+        database_url: $SOURCE_URL
+        publications:
+          - ci_pub
+      target:
+        database_url: $TARGET_URL
+    - id: ci-dropped
+      drop: true
+      source:
+        database_url: $SOURCE_URL
+        publications:
+          - ci_pub
+      target:
+        database_url: $TARGET_URL
 
 env:
   - name: SOURCE_URL
