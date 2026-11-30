@@ -38,27 +38,46 @@ jobs:
             pod-security.kubernetes.io/enforce=restricted \
             pod-security.kubernetes.io/enforce-version=latest
 
+      # The CI databases do not exist, so the refresh and drop hooks cannot
+      # succeed. The next step applies the hook Jobs directly instead.
       - name: Install chart
         run: |
           helm install pgc . \
             --namespace pgc \
-            --values ci/default-values.yaml
+            --values ci/default-values.yaml \
+            --no-hooks
 
-      - name: Verify pod admitted under restricted PSA
+      - name: Apply the hook Jobs
+        run: |
+          helm template pgc . \
+            --namespace pgc \
+            --values ci/default-values.yaml \
+            --show-only templates/refresh-job.yaml \
+            --show-only templates/drop-job.yaml \
+            | kubectl -n pgc apply -f -
+
+      - name: Verify pods admitted under restricted PSA
         run: |
           # Pod existence proves PSA admission passed (PSA denies at pod creation
-          # time). We don't wait for Ready because the image isn't published yet.
-          kubectl -n pgc wait --for=condition=PodScheduled pod \
-            -l app.kubernetes.io/name=postgres-connector \
-            --timeout=60s
+          # time). We don't wait for Ready because the databases do not exist.
+          for component in run refresh drop; do
+            # kubectl wait fails when no pod exists yet.
+            timeout 60 bash -c "until kubectl -n pgc get pod -o name \
+              -l app.kubernetes.io/component=$component | grep -q .; do sleep 2; done"
+            kubectl -n pgc wait --for=condition=PodScheduled pod \
+              -l app.kubernetes.io/name=postgres-connector,app.kubernetes.io/component=$component \
+              --timeout=60s
+          done
 
       - name: Diagnostics on failure
         if: failure()
         run: |
-          kubectl get pods,svc,secrets,configmaps,servicemonitors -A
-          kubectl -n pgc describe deployment pgc-postgres-connector || true
+          kubectl get pods,svc,secrets,configmaps,servicemonitors,jobs -A
+          kubectl -n pgc describe deployments,jobs -l app.kubernetes.io/instance=pgc || true
           kubectl -n pgc logs -l app.kubernetes.io/name=postgres-connector --tail=200 || true
 
       - name: Uninstall chart
         if: always()
-        run: helm uninstall pgc --namespace pgc || true
+        run: |
+          helm uninstall pgc --namespace pgc --no-hooks || true
+          kubectl -n pgc delete jobs,secrets -l app.kubernetes.io/instance=pgc || true
