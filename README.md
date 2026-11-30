@@ -266,6 +266,15 @@ psql "$TARGET" -c "
 - **Prometheus**: a `ServiceMonitor` is created by default (requires the Prometheus Operator). Disable with `serviceMonitor.enabled: false`.
 - **Grafana**: a `ConfigMap` labeled `grafana_dashboard: "1"` is created for the kube-prometheus-stack Grafana sidecar. Disable with `grafana.dashboard.enabled: false`.
 
+## Telemetry
+
+The connector sends usage telemetry to `telemetry.timescale.com`: an event for each command, with the connector ID, the build, and source and target database information. To disable it, set this value:
+
+```yaml
+telemetry:
+  enabled: false
+```
+
 ## OpenShift
 
 Works under the default `restricted` SCC without modification — the chart sets no `runAsUser` and ships only non-root, capability-dropped containers with a read-only root filesystem.

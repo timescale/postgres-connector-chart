@@ -172,7 +172,10 @@ come after .Values.env, so that Kubernetes expands a $VAR database_url from it.
 {{- if .Values.logAsJSON }}
 - --log-as-json
 {{- end }}
+{{- /* Not in values.yaml, so that its contract stays the same. */}}
+{{- if not (dig "enabled" true (.Values.telemetry | default dict)) }}
 - --disable-telemetry
+{{- end }}
 {{- end -}}
 
 {{/*
