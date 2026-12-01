@@ -75,7 +75,17 @@ env:
       secretKeyRef: { name: db-creds, key: target-url }
 ```
 
-The `config` block is rendered into a Kubernetes Secret and mounted at `/etc/connector/config.yaml`. Use `$VAR` expansion in `database_url` fields for credentials and inject the variables via `env`.
+Use `$VAR` expansion in `database_url` fields for credentials and inject the variables via `env`.
+
+## How it works
+
+The chart runs the `live-sync` CLI of the image. For each connector in `config.connectors`:
+
+- A Deployment with one pod runs `live-sync run`. Kubernetes expands a `$VAR` `database_url` from `env`. The chart stores a literal `database_url` and an SSH private key in its own Secret.
+- After each `helm install` and `helm upgrade`, a hook Job runs `live-sync refresh-publication` and applies `target.tables`. A change to `target.tables` does not restart the pod. When the refresh fails, for example for an entry that matches no table in the publication, the release fails, and the Job pod shows the error.
+- A change to a field that the run pod uses restarts the pod of that connector only.
+
+The containers get the connection strings in environment variables, not in the process arguments.
 
 ### Database credentials Secret
 
@@ -100,9 +110,7 @@ stringData:
 
 The `connectors` list accepts more than one connector, as in the example above. Each entry is fully isolated: own replication slot, own publications, own source and target.
 
-Multiple connectors in one instance share one pod, so one restart or crash affects all of them: a higher blast radius than separate instances. A high-throughput connector can also consume most CPU and memory and starve a low-throughput connector (noisy neighbor).
-
-Do not pack too many connectors into one pod. A few connectors (for example 5 to 10) are fine, but the safe number depends on the load of each connector. Onboard connectors one by one and assess the resource impact before you add more. Use separate instances when a connector needs its own resource limits or independent rollouts.
+Each connector runs in its own pod, so a restart or crash of one connector does not stop the others. Each pod gets the `resources` of the values file, so the total requests grow with the number of connectors.
 
 ## Config schema
 
@@ -118,7 +126,7 @@ Top-level:
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `id` | string | yes | Unique connector identifier. Either a UUID or a string of alphanumerics, underscores, and hyphens. Must be unique across the file. |
-| `drop` | bool | no | When `true`, the connector is torn down (source-side replication slot/publication state and target cleanup) instead of running. |
+| `drop` | bool | no | When `true`, the next `helm upgrade` stops the connector and drops its replication slots, origins, and catalog rows. You can also remove the entry (see [Removing a connector](#removing-a-connector)). |
 | `config` | object | no | Replication tuning (see below). Defaults applied when omitted. |
 | `source` | object | yes | Source Postgres configuration. |
 | `target` | object | yes | Target TimescaleDB configuration. |
@@ -127,7 +135,7 @@ Top-level:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `enabled` | bool | `true` | Whether replication is active for this connector. |
+| `enabled` | bool | `true` | Whether replication is active for this connector. When `false`, the Deployment of the connector has 0 replicas, and no refresh runs. |
 | `table_sync_workers` | int | `4` | Parallel workers used during the initial table sync. Must be 1–100. |
 | `initial_data_copy` | bool | `true` | Whether to perform the initial snapshot copy before streaming changes. Set to `false` to skip the snapshot and stream from the current LSN. |
 
@@ -147,8 +155,10 @@ Top-level:
 | `port` | int | no (default `22`) | SSH port (1–65535). |
 | `user` | string | yes | SSH user. |
 | `password` | string | no | SSH password (use private key auth where possible). |
-| `private_key` | string | yes | Base64-encoded private key, or `@/path/to/keyfile` to load and encode from disk. |
+| `private_key` | string | yes | Base64-encoded private key, or `@/path/to/keyfile` for a key file in the container. |
 | `host_key` | string | no | Expected host public key for verification. |
+
+`ssh_config` needs a literal `database_url`, because the chart adds the tunnel parameters to the connection string. A `$VAR` value fails the render.
 
 ### `connectors[].target`
 
@@ -156,7 +166,13 @@ Top-level:
 | --- | --- | --- | --- |
 | `database_url` | string | yes | TimescaleDB/Postgres connection string for the target. Supports `$VAR` expansion. |
 | `skip_replica_identity_index` | bool | no | Global default for the per-table setting below. |
-| `tables` | list | no | Per-table source-to-target mapping and hypertable configuration. |
+| `tables` | list | no | Per-table source-to-target mapping and hypertable configuration. It is not a filter: every table of the publications syncs (see [Tables](#tables)). |
+
+### Tables
+
+Every table of the `publications` syncs. An entry of `target.tables` sets the target name and settings of a table. A table without an entry syncs to the same name.
+
+To stop the sync of a table, remove it from the publication on the source. Removal of its entry from `target.tables` does not stop its sync.
 
 ### `connectors[].target.tables[]`
 
@@ -186,7 +202,46 @@ Exactly one of `range` or `hash` must be set per dimension.
 
 ## Updating the config
 
-Edit `config:` in your values file and run `helm upgrade`. The connector polls the mounted file every 30 seconds and reconciles connectors without a pod restart.
+Edit `config:` in your values file and run `helm upgrade`. The upgrade waits for the table-list refresh of each running connector (see [How it works](#how-it-works)).
+
+## Removing a connector
+
+Remove the entry from `config.connectors` and run `helm upgrade`. After Helm deletes the connector pod, a hook Job drops the replication slots on the source, and the replication origins and catalog rows on the target. The synced tables and their data stay on the target. A connector with a new `id` is a new connector, so a change of `id` drops the old connector and copies the tables again.
+
+The chart finds a removed connector with `lookup`, so this works only when Helm can read the cluster. `helm template` and GitOps tools such as Argo CD do not drop a removed connector. With these tools, set `drop: true` on the entry, sync, and then remove the entry.
+
+When the drop Job fails, the upgrade fails, and the Job pod shows the error. To try again, add the entry back with `drop: true` and run `helm upgrade`.
+
+## Uninstall
+
+`helm uninstall` drops every connector of the release: its replication slots on the source, and its replication origins and catalog rows on the target. The synced tables and their data stay on the target. The drop runs in a Job after Helm deletes the connector pods, because a running pod holds its replication slot.
+
+To delete the release and keep the connectors for a later install, run `helm uninstall --no-hooks`. The replication slots then stay on the source and keep WAL until a connector uses them again.
+
+## Upgrade from a chart that runs connector-src-postgres
+
+Older versions of the chart run all connectors in one `connector-src-postgres` pod. The subscription name is the connector `id` in both versions, so the new pods continue from the same replication slots, and no data is copied again.
+
+These changes are breaking:
+
+- **`target.tables` is not a filter.** The old chart synced only the tables in the list, and no tables for an empty list. Now every table of the publications syncs. See [Tables](#tables).
+- **`helm uninstall` drops the connectors.** See [Uninstall](#uninstall).
+- **The Service has no `grpc` port.** The chart ignores `service.grpcPort`.
+- **Each connector gets its own pod**, with the `resources` of the values file.
+
+Before the upgrade, make each publication contain only the tables of its `target.tables` list. For example:
+
+```sql
+ALTER PUBLICATION my_pub SET TABLE public.metrics, public.events;
+```
+
+If you do not, the refresh after the upgrade starts the initial copy of each published table that is not in the list. A connector without a list syncs all tables of its publications.
+
+The upgrade then does these steps:
+
+1. Helm creates one Deployment for each connector, and updates the Secret and the Service.
+2. Helm deletes the old Deployment. Each new pod waits until the old pod releases the replication slot, and then continues from it.
+3. The refresh Job of each running connector applies `target.tables`.
 
 ## Monitoring progress
 
@@ -250,13 +305,40 @@ psql "$TARGET" -c "
 - **Prometheus**: a `ServiceMonitor` is created by default (requires the Prometheus Operator). Disable with `serviceMonitor.enabled: false`.
 - **Grafana**: a `ConfigMap` labeled `grafana_dashboard: "1"` is created for the kube-prometheus-stack Grafana sidecar. Disable with `grafana.dashboard.enabled: false`.
 
+## Telemetry
+
+The connector sends usage telemetry to `telemetry.timescale.com`: an event for each command, with the connector ID, the build, and source and target database information. To disable it, set this value:
+
+```yaml
+telemetry:
+  enabled: false
+```
+
+## Vertical Pod Autoscaler
+
+The chart can create a `VerticalPodAutoscaler` for the Deployment of each connector. The cluster must have [VPA](https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler) installed. These keys are not in `values.yaml`:
+
+```yaml
+vpa:
+  enabled: true
+  updateMode: "Off"        # default; also "Initial", "Recreate", or "InPlaceOrRecreate"
+  minAllowed: { cpu: 100m, memory: 256Mi }   # optional
+  maxAllowed: { cpu: "2", memory: 4Gi }      # optional
+```
+
+- With `"Off"`, VPA only writes recommendations. To see them, run `kubectl describe vpa <connector>`. The pods keep `resources`.
+- With `"Recreate"`, VPA evicts the pod to change its resources. The connector stops until the new pod starts, and then it continues from its slot.
+- With `podDisruptionBudget.enabled`, the PDB can block these evictions.
+- VPA keeps the ratio between requests and limits of `resources`.
+- The refresh and drop Jobs always use `resources`.
+
 ## OpenShift
 
 Works under the default `restricted` SCC without modification — the chart sets no `runAsUser` and ships only non-root, capability-dropped containers with a read-only root filesystem.
 
 ## Values
 
-See [`values.yaml`](values.yaml).
+See [`values.yaml`](values.yaml). The connector has no gRPC endpoint any more, so the chart does not use `service.grpcPort`.
 
 ## Releases
 

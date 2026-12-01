@@ -1,0 +1,48 @@
+{{- /*
+Applies the table settings of each running connector after each install and
+upgrade. Every table of the publication syncs: a table without an entry
+syncs with no change, and a table that leaves the list keeps its sync. The
+refresh is idempotent, and it waits for the run pod to create the
+subscription through the Job retries.
+*/}}
+{{- range $c := fromJsonArray (include "postgres-connector.connectors" $) }}
+{{- $cfg := $c.config | default dict }}
+{{- if and (not $c.drop) (dig "enabled" true $cfg) }}
+{{- $args := list "/live-sync" }}
+{{- $args = concat $args (include "postgres-connector.globalArgs" $ | fromYamlArray) }}
+{{- $args = concat $args (list "refresh-publication" `--subscription="$LIVE_SYNC_SUBSCRIPTION"`) }}
+{{- $args = append $args (printf "--copy-data=%v" (dig "initial_data_copy" true $cfg)) }}
+{{- if $cfg.skip_identity_check }}
+{{- $args = append $args "--skip-identity-check" }}
+{{- end }}
+{{- $skipIndex := dig "target" "skip_replica_identity_index" false $c }}
+{{- $tables := list }}
+{{- range (dig "target" "tables" (list) $c) }}
+{{- $t := deepCopy . }}
+{{- if and $skipIndex (not (hasKey $t "skip_replica_identity_index")) }}
+{{- $_ := set $t "skip_replica_identity_index" true }}
+{{- end }}
+{{- $tables = append $tables $t }}
+{{- end }}
+{{- $script := printf "printf '%%s' '%s' | %s --table-config=-" (toJson $tables | replace "'" "'\\''") (join " " $args) }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "postgres-connector.connectorName" (dict "root" $ "c" $c) }}-refresh
+  labels:
+    {{- include "postgres-connector.connectorLabels" (dict "root" $ "c" $c "component" "refresh") | nindent 4 }}
+  annotations:
+    postgres-connector.timescale.com/connector-id: {{ $c.id | quote }}
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        {{- include "postgres-connector.connectorLabels" (dict "root" $ "c" $c "component" "refresh") | nindent 8 }}
+    spec:
+      {{- include "postgres-connector.podSpec" (dict "root" $ "c" $c "command" (list "/bin/sh" "-c" $script)) | trim | nindent 6 }}
+{{- end }}
+{{- end }}

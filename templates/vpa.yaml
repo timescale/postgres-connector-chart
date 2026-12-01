@@ -1,0 +1,37 @@
+{{- $vpa := .Values.vpa | default dict }}
+{{- if $vpa.enabled }}
+{{- range $c := fromJsonArray (include "postgres-connector.connectors" $) }}
+{{- if not $c.drop }}
+{{- $name := include "postgres-connector.connectorName" (dict "root" $ "c" $c) }}
+---
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "postgres-connector.connectorLabels" (dict "root" $ "c" $c "component" "run") | nindent 4 }}
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  updatePolicy:
+    updateMode: {{ $vpa.updateMode | default "Off" | quote }}
+    # The updater does not evict a pod with fewer replicas than this, and a connector has one.
+    minReplicas: 1
+  {{- if or $vpa.minAllowed $vpa.maxAllowed }}
+  resourcePolicy:
+    containerPolicies:
+      - containerName: connector
+        {{- with $vpa.minAllowed }}
+        minAllowed:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with $vpa.maxAllowed }}
+        maxAllowed:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

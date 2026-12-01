@@ -14,4 +14,5 @@ spec:
   selector:
     matchLabels:
       {{- include "postgres-connector.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: run
 {{- end -}}

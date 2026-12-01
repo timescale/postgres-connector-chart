@@ -9,7 +9,7 @@ image:
 imagePullSecrets: []
 # - name: my-registry-secret
 
-# config.yaml content. Schema: live-sync/pkg/config/config.go.
+# Connector config. Schema: live-sync/pkg/config/config.go.
 # Use $VAR for credentials and inject via `env` below.
 config: ~
 # config:
@@ -39,11 +39,11 @@ logAsJSON: true
 
 resources:
   requests:
-    cpu: 500m
-    memory: 512Mi
+    cpu: 250m
+    memory: 750Mi
   limits:
-    cpu: 500m
-    memory: 512Mi
+    cpu: 250m
+    memory: 750Mi
 
 serviceAccount:
   create: true

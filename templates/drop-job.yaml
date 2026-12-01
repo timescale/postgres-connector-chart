@@ -1,0 +1,83 @@
+{{- /*
+Drops a connector: its replication slots, origins, and catalog rows.
+
+- A connector with `drop: true` is dropped after each install and upgrade.
+- A connector removed from the config is dropped after the upgrade that
+  removes it. Its values are gone, so its Job copies the pod spec of its old
+  run Deployment.
+- `helm uninstall` drops every other connector after Helm deletes the run
+  pods, because a running pod holds the slot. Helm also deletes the chart
+  Secret and ServiceAccount first, so the uninstall Jobs get a hook copy of
+  the Secret and the default ServiceAccount.
+
+A drop of a connector without a catalog row exits with 0, so a second drop
+and a drop of a connector that never ran do not fail the release.
+ponytail: `live-sync drop` fails without the catalog row, so the script
+checks `status --json` first. That also skips a slot that a setup left
+without a row. Call `drop` directly when live-sync drops by name.
+*/}}
+{{- $global := include "postgres-connector.globalArgs" $ | fromYamlArray | join " " }}
+{{- $command := list "/bin/sh" "-c" (printf `if /live-sync %[1]s status --json --subscription="$LIVE_SYNC_SUBSCRIPTION" | grep -q '"state":"not_found"'; then
+  echo "connector $LIVE_SYNC_SUBSCRIPTION has no catalog row: nothing to drop"
+  exit 0
+fi
+exec /live-sync %[1]s drop --subscription="$LIVE_SYNC_SUBSCRIPTION"` $global) }}
+{{- $jobs := list }}
+{{- $uninstall := false }}
+{{- range $c := fromJsonArray (include "postgres-connector.connectors" $) }}
+{{- $isDrop := eq (toString $c.drop) "true" }}
+{{- $uninstall = or $uninstall (not $isDrop) }}
+{{- $spec := include "postgres-connector.podSpec" (dict "root" $ "c" $c "command" $command "uninstall" (not $isDrop)) }}
+{{- $jobs = append $jobs (dict "c" $c "hook" (ternary "post-install,post-upgrade" "post-delete" $isDrop) "spec" $spec) }}
+{{- end }}
+{{- range $d := fromJsonArray (include "postgres-connector.removedDeployments" $) }}
+{{- $spec := $d.spec.template.spec }}
+{{- $_ := set $spec "restartPolicy" "Never" }}
+{{- $ctr := index $spec.containers 0 }}
+{{- range list "ports" "startupProbe" "livenessProbe" "readinessProbe" }}
+{{- $_ := unset $ctr . }}
+{{- end }}
+{{- $_ := set $ctr "image" (printf "%s:%s" $.Values.image.repository $.Values.image.tag) }}
+{{- $_ := set $ctr "imagePullPolicy" $.Values.image.pullPolicy }}
+{{- $_ := set $ctr "command" $command }}
+{{- $c := dict "id" (index $d.metadata.annotations "postgres-connector.timescale.com/connector-id") }}
+{{- $jobs = append $jobs (dict "c" $c "hook" "post-upgrade" "spec" (toYaml $spec)) }}
+{{- end }}
+{{- if $uninstall }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "postgres-connector.fullname" $ }}-drop
+  labels:
+    {{- include "postgres-connector.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-delete
+    helm.sh/hook-weight: "-1"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+type: Opaque
+data:
+  {{- include "postgres-connector.secretData" $ | trim | nindent 2 }}
+{{- end }}
+{{- range $jobs }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "postgres-connector.connectorName" (dict "root" $ "c" .c) }}-drop
+  labels:
+    {{- include "postgres-connector.connectorLabels" (dict "root" $ "c" .c "component" "drop") | nindent 4 }}
+  annotations:
+    postgres-connector.timescale.com/connector-id: {{ .c.id | quote }}
+    helm.sh/hook: {{ .hook }}
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  # A drop right after the run pod stops can find the slot still in use.
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        {{- include "postgres-connector.connectorLabels" (dict "root" $ "c" .c "component" "drop") | nindent 8 }}
+    spec:
+      {{- .spec | trim | nindent 6 }}
+{{- end }}
