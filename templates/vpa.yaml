@@ -1,6 +1,5 @@
-{{- with .Values.vpa }}
-{{- if .enabled }}
-{{- $vpa := . }}
+{{- $vpa := .Values.vpa | default dict }}
+{{- if $vpa.enabled }}
 {{- range $c := fromJsonArray (include "postgres-connector.connectors" $) }}
 {{- if not $c.drop }}
 {{- $name := include "postgres-connector.connectorName" (dict "root" $ "c" $c) }}
@@ -33,7 +32,6 @@ spec:
           {{- toYaml . | nindent 10 }}
         {{- end }}
   {{- end }}
-{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

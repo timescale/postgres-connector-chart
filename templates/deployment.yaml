@@ -49,6 +49,6 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      {{- include "postgres-connector.podSpec" (dict "root" $ "c" $c "secretName" (printf "%s-config" (include "postgres-connector.fullname" $)) "command" $args "restartPolicy" "Always" "run" true "chartServiceAccount" true) | trim | nindent 6 }}
+      {{- include "postgres-connector.podSpec" (dict "root" $ "c" $c "command" $args "run" true) | trim | nindent 6 }}
 {{- end }}
 {{- end }}

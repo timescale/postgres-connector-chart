@@ -43,6 +43,6 @@ spec:
       labels:
         {{- include "postgres-connector.connectorLabels" (dict "root" $ "c" $c "component" "refresh") | nindent 8 }}
     spec:
-      {{- include "postgres-connector.podSpec" (dict "root" $ "c" $c "secretName" (printf "%s-config" (include "postgres-connector.fullname" $)) "command" (list "/bin/sh" "-c" $script) "restartPolicy" "Never" "run" false "chartServiceAccount" true) | trim | nindent 6 }}
+      {{- include "postgres-connector.podSpec" (dict "root" $ "c" $c "command" (list "/bin/sh" "-c" $script)) | trim | nindent 6 }}
 {{- end }}
 {{- end }}

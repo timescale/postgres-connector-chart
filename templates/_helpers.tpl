@@ -82,9 +82,7 @@ postgres-connector.timescale.com/connector: {{ include "postgres-connector.conne
 {{- end -}}
 
 {{- define "postgres-connector.connectorLabels" -}}
-{{ include "postgres-connector.labels" .root }}
-app.kubernetes.io/component: {{ .component }}
-postgres-connector.timescale.com/connector: {{ include "postgres-connector.connectorHash" .c }}
+{{- merge (include "postgres-connector.connectorSelectorLabels" . | fromYaml) (include "postgres-connector.labels" .root | fromYaml) | toYaml -}}
 {{- end -}}
 
 {{/*
@@ -187,6 +185,10 @@ more. lookup returns nothing in helm template and in a client dry run.
 {{- toJson (list $c .root.Values.env) | sha256sum -}}
 {{- end -}}
 
+{{- define "postgres-connector.secretName" -}}
+{{- include "postgres-connector.fullname" . }}-config
+{{- end -}}
+
 {{- define "postgres-connector.globalArgs" -}}
 - --log-level={{ .Values.logLevel }}
 {{- if .Values.logAsJSON }}
@@ -199,19 +201,22 @@ more. lookup returns nothing in helm template and in a client dry run.
 {{- end -}}
 
 {{/*
-The pod spec of one connector. Arguments: root, c, secretName, command,
-restartPolicy, run (bool), and chartServiceAccount (bool). A post-delete
-hook runs after Helm deletes the chart ServiceAccount, so it sets false.
+The pod spec of one connector. Arguments: root, c, command, run (bool), and
+uninstall (bool). The uninstall drop runs after Helm deletes the chart
+Secret and ServiceAccount, so it reads the hook copy of the Secret and uses
+the default ServiceAccount.
 */}}
 {{- define "postgres-connector.podSpec" -}}
 {{- $root := .root -}}
+{{- $secretName := include "postgres-connector.secretName" $root -}}
+{{- if .uninstall }}{{ $secretName = printf "%s-drop" (include "postgres-connector.fullname" $root) }}{{ end -}}
 {{- $sshKey := dig "source" "ssh_config" "private_key" "" .c -}}
 {{- $sshSecret := and $sshKey (not (hasPrefix "@" $sshKey)) -}}
-{{- if or .chartServiceAccount (not $root.Values.serviceAccount.create) }}
+{{- if or (not .uninstall) (not $root.Values.serviceAccount.create) }}
 serviceAccountName: {{ include "postgres-connector.serviceAccountName" $root }}
 {{- end }}
 automountServiceAccountToken: false
-restartPolicy: {{ .restartPolicy }}
+restartPolicy: {{ if .run }}Always{{ else }}Never{{ end }}
 terminationGracePeriodSeconds: {{ $root.Values.terminationGracePeriodSeconds }}
 {{- with $root.Values.imagePullSecrets }}
 imagePullSecrets:
@@ -234,7 +239,7 @@ containers:
     command:
       {{- toYaml .command | nindent 6 }}
     env:
-      {{- include "postgres-connector.env" (dict "root" $root "c" .c "secretName" .secretName) | trim | nindent 6 }}
+      {{- include "postgres-connector.env" (dict "root" $root "c" .c "secretName" $secretName) | trim | nindent 6 }}
     {{- if .run }}
     ports:
       - name: metrics
@@ -277,7 +282,7 @@ volumes:
   # 0444: the chart does not set the container user (OpenShift), so the user cannot own the file.
   - name: ssh
     secret:
-      secretName: {{ .secretName }}
+      secretName: {{ $secretName }}
       items:
         - key: {{ include "postgres-connector.connectorHash" .c }}-ssh-key
           path: private_key
