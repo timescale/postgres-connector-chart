@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/timescale/postgres-connector-chart/compare/v0.1.2...v0.2.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* run each connector with the live-sync CLI ([#10](https://github.com/timescale/postgres-connector-chart/issues/10))
+
+### Features
+
+* run each connector with the live-sync CLI ([#10](https://github.com/timescale/postgres-connector-chart/issues/10)) ([77a2676](https://github.com/timescale/postgres-connector-chart/commit/77a2676bc1e371ba130b573f5c3d8124343e77c6))
+
 ## [0.1.2](https://github.com/timescale/postgres-connector-chart/compare/v0.1.1...v0.1.2) (2026-05-14)
 
 
