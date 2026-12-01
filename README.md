@@ -218,6 +218,31 @@ When the drop Job fails, the upgrade fails, and the Job pod shows the error. To 
 
 To delete the release and keep the connectors for a later install, run `helm uninstall --no-hooks`. The replication slots then stay on the source and keep WAL until a connector uses them again.
 
+## Upgrade from a chart that runs connector-src-postgres
+
+Older versions of the chart run all connectors in one `connector-src-postgres` pod. The subscription name is the connector `id` in both versions, so the new pods continue from the same replication slots, and no data is copied again.
+
+These changes are breaking:
+
+- **`target.tables` is not a filter.** The old chart synced only the tables in the list, and no tables for an empty list. Now every table of the publications syncs. See [Tables](#tables).
+- **`helm uninstall` drops the connectors.** See [Uninstall](#uninstall).
+- **The Service has no `grpc` port.** The chart ignores `service.grpcPort`.
+- **Each connector gets its own pod**, with the `resources` of the values file.
+
+Before the upgrade, make each publication contain only the tables of its `target.tables` list. For example:
+
+```sql
+ALTER PUBLICATION my_pub SET TABLE public.metrics, public.events;
+```
+
+If you do not, the refresh after the upgrade starts the initial copy of each published table that is not in the list. A connector without a list syncs all tables of its publications.
+
+The upgrade then does these steps:
+
+1. Helm creates one Deployment for each connector, and updates the Secret and the Service.
+2. Helm deletes the old Deployment. Each new pod waits until the old pod releases the replication slot, and then continues from it.
+3. The refresh Job of each running connector applies `target.tables`.
+
 ## Monitoring progress
 
 The connector exposes its internal state in the target database under the `_ts_live_sync` schema and uses logical replication slots named `live_sync_*` on the source. Set `SOURCE` and `TARGET` to the same connection strings used in your config.
