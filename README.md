@@ -79,7 +79,7 @@ Use `$VAR` expansion in `database_url` fields for credentials and inject the var
 
 ## How it works
 
-The chart runs the `live-sync` CLI of the image, and needs image `v0.36.0` or later. For each connector in `config.connectors`:
+The chart runs the `live-sync` CLI of the image. For each connector in `config.connectors`:
 
 - A Deployment with one pod runs `live-sync run`. Kubernetes expands a `$VAR` `database_url` from `env`. The chart stores a literal `database_url` and an SSH private key in its own Secret.
 - After each `helm install` and `helm upgrade`, a hook Job runs `live-sync refresh-publication` and applies `target.tables`. A change to `target.tables` does not restart the pod. When the refresh fails, for example for an entry that matches no table in the publication, the release fails, and the Job pod shows the error.

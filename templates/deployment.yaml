@@ -19,8 +19,7 @@
 {{- with $cfg.process_new_chunks_interval }}
 {{- $args = append $args (printf "--table-sync.process-new-chunks-interval=%v" .) }}
 {{- end }}
-{{- /* live-sync 0.36.0 renamed the key. The old name stays for existing values files. */}}
-{{- if or $cfg.skip_identity_check $cfg.skip_always_identity_check }}
+{{- if $cfg.skip_identity_check }}
 {{- $args = append $args "--skip-identity-check" }}
 {{- end }}
 ---

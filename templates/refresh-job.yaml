@@ -12,7 +12,7 @@ subscription through the Job retries.
 {{- $args = concat $args (include "postgres-connector.globalArgs" $ | fromYamlArray) }}
 {{- $args = concat $args (list "refresh-publication" `--subscription="$LIVE_SYNC_SUBSCRIPTION"`) }}
 {{- $args = append $args (printf "--copy-data=%v" (dig "initial_data_copy" true $cfg)) }}
-{{- if or $cfg.skip_identity_check $cfg.skip_always_identity_check }}
+{{- if $cfg.skip_identity_check }}
 {{- $args = append $args "--skip-identity-check" }}
 {{- end }}
 {{- $skipIndex := dig "target" "skip_replica_identity_index" false $c }}
