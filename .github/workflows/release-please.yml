@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
         if: ${{ steps.release.outputs.release_created }}
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         if: ${{ steps.release.outputs.release_created }}
         with:
           version: v3.22.1
