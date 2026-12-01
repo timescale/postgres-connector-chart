@@ -83,7 +83,7 @@ The chart runs the `live-sync` CLI of the image. For each connector in `config.c
 
 - A Deployment with one pod runs `live-sync run`. Kubernetes expands a `$VAR` `database_url` from `env`. The chart stores a literal `database_url` and an SSH private key in its own Secret.
 - After each `helm install` and `helm upgrade`, a hook Job runs `live-sync refresh-publication` and applies `target.tables`. A change to `target.tables` does not restart the pod. When the refresh fails, for example for an entry that matches no table in the publication, the release fails, and the Job pod shows the error.
-- A change to any other connector field restarts the pod of that connector only.
+- A change to a field that the run pod uses restarts the pod of that connector only.
 
 The containers get the connection strings in environment variables, not in the process arguments.
 

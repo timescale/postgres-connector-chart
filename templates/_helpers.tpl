@@ -178,11 +178,10 @@ more. lookup returns nothing in helm template and in a client dry run.
 {{- toJson $removed -}}
 {{- end -}}
 
-{{/* The pod spec checksum of one connector, without target.tables: a table change needs no restart. */}}
+{{/* The Secret entries of one connector are not in the pod spec, so a change to them restarts the pod through this checksum. */}}
 {{- define "postgres-connector.checksum" -}}
-{{- $c := deepCopy .c -}}
-{{- $_ := unset (index $c "target") "tables" -}}
-{{- toJson (list $c .root.Values.env) | sha256sum -}}
+{{- $c := .c -}}
+{{- list (include "postgres-connector.dsn" (dict "c" $c "side" "source")) (include "postgres-connector.dsn" (dict "c" $c "side" "target")) (dig "source" "ssh_config" "private_key" "" $c) | toJson | sha256sum -}}
 {{- end -}}
 
 {{- define "postgres-connector.secretName" -}}
