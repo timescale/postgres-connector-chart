@@ -289,6 +289,24 @@ telemetry:
   enabled: false
 ```
 
+## Vertical Pod Autoscaler
+
+The chart can create a `VerticalPodAutoscaler` for the Deployment of each connector. The cluster must have [VPA](https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler) installed. These keys are not in `values.yaml`:
+
+```yaml
+vpa:
+  enabled: true
+  updateMode: "Off"        # default; also "Initial", "Recreate", or "InPlaceOrRecreate"
+  minAllowed: { cpu: 100m, memory: 256Mi }   # optional
+  maxAllowed: { cpu: "2", memory: 4Gi }      # optional
+```
+
+- With `"Off"`, VPA only writes recommendations. To see them, run `kubectl describe vpa <connector>`. The pods keep `resources`.
+- With `"Recreate"`, VPA evicts the pod to change its resources. The connector stops until the new pod starts, and then it continues from its slot.
+- With `podDisruptionBudget.enabled`, the PDB can block these evictions.
+- VPA keeps the ratio between requests and limits of `resources`.
+- The refresh and drop Jobs always use `resources`.
+
 ## OpenShift
 
 Works under the default `restricted` SCC without modification — the chart sets no `runAsUser` and ships only non-root, capability-dropped containers with a read-only root filesystem.
