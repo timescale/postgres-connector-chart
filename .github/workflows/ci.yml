@@ -22,7 +22,7 @@ jobs:
 
       - uses: azure/setup-helm@v4
         with:
-          version: v3.22.1
+          version: v3.22.2
 
       - name: Install kubeconform
         run: |
